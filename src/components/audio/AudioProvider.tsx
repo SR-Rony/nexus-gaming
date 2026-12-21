@@ -24,35 +24,73 @@ const AudioCtx = createContext<AudioContextValue | null>(null);
 const STORAGE_KEY = 'nexus-audio-muted';
 
 export function AudioProvider({ children }: { children: React.ReactNode }) {
-  const [muted, setMuted] = useState(true);
+  const [muted, setMuted] = useState(false);
+  const [needsUnlock, setNeedsUnlock] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const ambientRef = useRef<HTMLAudioElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const mutedRef = useRef(false);
 
   useEffect(() => {
     setHydrated(true);
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved !== null) setMuted(saved === 'true');
+      if (saved !== null) {
+        const isMuted = saved === 'true';
+        setMuted(isMuted);
+        mutedRef.current = isMuted;
+      }
     } catch {
-      /* private mode / storage unavailable — default to muted */
+      /* private mode / storage unavailable — default to unmuted */
     }
   }, []);
 
   useEffect(() => {
     const audio = new Audio('/audio/ambient-loop.mp3');
     audio.loop = true;
-    audio.volume = 0.45;
+    audio.volume = 0.5;
     audio.preload = 'auto';
     ambientRef.current = audio;
 
+    const tryPlay = () => {
+      if (mutedRef.current) return;
+      audio.muted = false;
+      audio
+        .play()
+        .then(() => {
+          setNeedsUnlock(false);
+        })
+        .catch(() => {
+          setNeedsUnlock(true);
+        });
+    };
+
+    tryPlay();
+
+    // Auto-unlock on first user interaction anywhere on the page if browser blocked autoplay
+    const unlockOnGesture = () => {
+      if (!mutedRef.current && audio.paused) {
+        tryPlay();
+      }
+      if (!audio.paused || mutedRef.current) {
+        window.removeEventListener('pointerdown', unlockOnGesture);
+        window.removeEventListener('keydown', unlockOnGesture);
+      }
+    };
+
+    window.addEventListener('pointerdown', unlockOnGesture, { passive: true });
+    window.addEventListener('keydown', unlockOnGesture, { passive: true });
+
     return () => {
+      window.removeEventListener('pointerdown', unlockOnGesture);
+      window.removeEventListener('keydown', unlockOnGesture);
       audio.pause();
       audio.src = '';
     };
   }, []);
 
   useEffect(() => {
+    mutedRef.current = muted;
     try {
       localStorage.setItem(STORAGE_KEY, String(muted));
     } catch {
@@ -65,23 +103,30 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     audio.muted = muted;
     if (muted) {
       audio.pause();
+      setNeedsUnlock(false);
     } else {
-      audio.play().catch(() => {
-        /* browser blocked autoplay until next user gesture */
-      });
+      audio
+        .play()
+        .then(() => setNeedsUnlock(false))
+        .catch(() => setNeedsUnlock(true));
     }
   }, [muted]);
 
   const toggleMute = useCallback(() => {
     setMuted((prev) => {
       const next = !prev;
+      mutedRef.current = next;
       const audio = ambientRef.current;
       if (audio) {
         audio.muted = next;
         if (!next) {
-          audio.play().catch(() => {});
+          audio
+            .play()
+            .then(() => setNeedsUnlock(false))
+            .catch(() => setNeedsUnlock(true));
         } else {
           audio.pause();
+          setNeedsUnlock(false);
         }
       }
       return next;
@@ -126,18 +171,27 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     [muted]
   );
 
-  const playHover = useCallback(() => playSfxFile('/audio/ui-hover.mp3', 0.25), [playSfxFile]);
-  const playClick = useCallback(() => playSfxFile('/audio/ui-click.mp3', 0.35), [playSfxFile]);
+  const playHover = useCallback(() => playSfxFile('/audio/ui-hover.mp3', 0.2), [playSfxFile]);
+  const playClick = useCallback(() => playSfxFile('/audio/ui-click.mp3', 0.3), [playSfxFile]);
   const playLaser = useCallback(() => playTone(880, 220, 0.12, 'sawtooth', 0.08), [playTone]);
   const playHit = useCallback(() => playTone(180, 55, 0.18, 'square', 0.1), [playTone]);
 
   return (
     <AudioCtx.Provider value={{ muted, toggleMute, playHover, playClick, playLaser, playHit }}>
       {children}
-      {hydrated && muted && (
+      {hydrated && (muted || needsUnlock) && (
         <button
           type="button"
-          onClick={toggleMute}
+          onClick={() => {
+            if (muted) {
+              toggleMute();
+            } else {
+              ambientRef.current
+                ?.play()
+                .then(() => setNeedsUnlock(false))
+                .catch(() => {});
+            }
+          }}
           className="fixed bottom-6 right-6 z-[100] flex items-center gap-2 rounded-full glass px-5 py-3 text-sm font-medium text-foreground shadow-glow-sm transition hover:shadow-glow animate-pulse-glow"
         >
           <Volume2 className="h-4 w-4 text-primary" aria-hidden="true" />
