@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
+import { cachedQuery } from '@/lib/cache';
 import { GamingHero } from '@/components/hero/GamingHero';
 import { FeaturedGame } from '@/components/games/FeaturedGame';
 import { GameGrid } from '@/components/games/GameGrid';
@@ -7,6 +8,8 @@ import { NewsCard } from '@/components/news/NewsCard';
 import { VideoCard } from '@/components/videos/VideoCard';
 import { SectionHeading } from '@/components/shared/SectionHeading';
 import { siteConfig } from '@/config/site';
+
+export const revalidate = 60;
 
 const gameCardSelect = {
   id: true,
@@ -20,39 +23,43 @@ const gameCardSelect = {
 } as const;
 
 export default async function HomePage() {
-  const [hero, trending, latest, upcoming, news, videos] = await Promise.all([
-    prisma.game.findFirst({
-      where: { featured: true },
-      orderBy: { releaseDate: 'desc' },
-      include: { genres: { include: { genre: true } }, platforms: { include: { platform: true } } },
-    }),
-    prisma.game.findMany({
-      where: { trending: true },
-      take: 10,
-      select: gameCardSelect,
-    }),
-    prisma.game.findMany({
-      where: { status: 'RELEASED' },
-      orderBy: { releaseDate: 'desc' },
-      take: 10,
-      select: gameCardSelect,
-    }),
-    prisma.game.findFirst({
-      where: { status: 'UPCOMING' },
-      orderBy: { releaseDate: 'asc' },
-      include: { genres: { include: { genre: true } }, platforms: { include: { platform: true } } },
-    }),
-    prisma.newsArticle.findMany({
-      orderBy: { publishedAt: 'desc' },
-      take: 3,
-      include: { category: true },
-    }),
-    prisma.video.findMany({
-      orderBy: { publishedAt: 'desc' },
-      take: 4,
-      include: { category: true },
-    }),
-  ]).catch(() => [null, [], [], null, [], []] as const);
+  const [hero, trending, latest, upcoming, news, videos] = await cachedQuery(
+    'home-page-data',
+    () =>
+      Promise.all([
+        prisma.game.findFirst({
+          where: { featured: true },
+          orderBy: { releaseDate: 'desc' },
+          include: { genres: { include: { genre: true } }, platforms: { include: { platform: true } } },
+        }),
+        prisma.game.findMany({
+          where: { trending: true },
+          take: 10,
+          select: gameCardSelect,
+        }),
+        prisma.game.findMany({
+          where: { status: 'RELEASED' },
+          orderBy: { releaseDate: 'desc' },
+          take: 10,
+          select: gameCardSelect,
+        }),
+        prisma.game.findFirst({
+          where: { status: 'UPCOMING' },
+          orderBy: { releaseDate: 'asc' },
+          include: { genres: { include: { genre: true } }, platforms: { include: { platform: true } } },
+        }),
+        prisma.newsArticle.findMany({
+          orderBy: { publishedAt: 'desc' },
+          take: 3,
+          include: { category: true },
+        }),
+        prisma.video.findMany({
+          orderBy: { publishedAt: 'desc' },
+          take: 4,
+          include: { category: true },
+        }),
+      ])
+  ).catch(() => [null, [], [], null, [], []] as const);
 
   if (!hero) {
     return (
@@ -78,13 +85,13 @@ export default async function HomePage() {
         secondaryHref="/games"
       />
 
-      <section className="container-page py-20">
+      <section className="container-page py-20 below-fold-section">
         <SectionHeading eyebrow="Right Now" title="Trending Games" href="/games?sort=trending" />
         <GameGrid games={trending} />
       </section>
 
       {upcoming && (
-        <section className="container-page pb-20">
+        <section className="container-page pb-20 below-fold-section">
           <SectionHeading eyebrow="Coming Soon" title="Anticipated Release" />
           <FeaturedGame
             game={{
@@ -96,13 +103,13 @@ export default async function HomePage() {
         </section>
       )}
 
-      <section className="container-page pb-20">
+      <section className="container-page pb-20 below-fold-section">
         <SectionHeading eyebrow="Fresh Off the Press" title="Latest Releases" href="/games" />
         <GameGrid games={latest} />
       </section>
 
       {videos.length > 0 && (
-        <section className="border-t border-border bg-background-soft py-20">
+        <section className="border-t border-border bg-background-soft py-20 below-fold-section">
           <div className="container-page">
             <SectionHeading eyebrow="Watch" title="Featured Videos" href="/videos" />
             <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
@@ -115,7 +122,7 @@ export default async function HomePage() {
       )}
 
       {news.length > 0 && (
-        <section className="container-page py-20">
+        <section className="container-page py-20 below-fold-section">
           <SectionHeading eyebrow="Stay Informed" title="Gaming News" href="/news" />
           <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
             {news.map((n) => (

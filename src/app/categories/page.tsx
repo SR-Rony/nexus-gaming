@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
+import { cachedQuery } from '@/lib/cache';
 
 export const metadata: Metadata = {
   title: 'Categories',
@@ -8,12 +9,12 @@ export const metadata: Metadata = {
 };
 
 export default async function CategoriesPage() {
-  const genres = await prisma.genre
-    .findMany({
+  const genres = await cachedQuery('categories-page', () =>
+    prisma.genre.findMany({
       orderBy: { name: 'asc' },
       include: { _count: { select: { games: true } } },
     })
-    .catch(() => []);
+  ).catch(() => []);
 
   return (
     <div className="container-page pb-24 pt-32">

@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { prisma } from '@/lib/prisma';
+import { cachedQuery } from '@/lib/cache';
 import { VideoCard } from '@/components/videos/VideoCard';
 
 export const metadata: Metadata = {
@@ -8,9 +9,9 @@ export const metadata: Metadata = {
 };
 
 export default async function VideosPage() {
-  const videos = await prisma.video
-    .findMany({ orderBy: { publishedAt: 'desc' }, include: { category: true } })
-    .catch(() => []);
+  const videos = await cachedQuery('videos-page', () =>
+    prisma.video.findMany({ orderBy: { publishedAt: 'desc' }, include: { category: true } })
+  ).catch(() => []);
 
   return (
     <div className="container-page pb-24 pt-32">

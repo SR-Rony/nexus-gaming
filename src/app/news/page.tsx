@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { prisma } from '@/lib/prisma';
+import { cachedQuery } from '@/lib/cache';
 import { NewsCard } from '@/components/news/NewsCard';
 import { SectionHeading } from '@/components/shared/SectionHeading';
 
@@ -9,9 +10,9 @@ export const metadata: Metadata = {
 };
 
 export default async function NewsPage() {
-  const articles = await prisma.newsArticle
-    .findMany({ orderBy: { publishedAt: 'desc' }, include: { category: true } })
-    .catch(() => []);
+  const articles = await cachedQuery('news-page', () =>
+    prisma.newsArticle.findMany({ orderBy: { publishedAt: 'desc' }, include: { category: true } })
+  ).catch(() => []);
 
   const [featured, ...rest] = articles;
 

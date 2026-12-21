@@ -1,8 +1,11 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
+import { cachedQuery } from '@/lib/cache';
 import { GameGrid } from '@/components/games/GameGrid';
 import { cn } from '@/lib/utils';
+
+export const revalidate = 60;
 
 export const metadata: Metadata = {
   title: 'Games',
@@ -25,21 +28,24 @@ export default async function GamesPage({
 }: {
   searchParams: { genre?: string; sort?: string };
 }) {
-  const [genres, games] = await Promise.all([
-    prisma.genre.findMany({ orderBy: { name: 'asc' } }),
-    prisma.game.findMany({
-      where: searchParams.genre
-        ? { genres: { some: { genre: { slug: searchParams.genre } } } }
-        : undefined,
-      orderBy:
-        searchParams.sort === 'trending'
-          ? { trending: 'desc' }
-          : searchParams.sort === 'rating'
-          ? { rating: 'desc' }
-          : { releaseDate: 'desc' },
-      select: gameCardSelect,
-    }),
-  ]).catch(() => [[], []] as const);
+  const cacheKey = `games:${searchParams.genre ?? 'all'}:${searchParams.sort ?? 'latest'}`;
+  const [genres, games] = await cachedQuery(cacheKey, () =>
+    Promise.all([
+      prisma.genre.findMany({ orderBy: { name: 'asc' } }),
+      prisma.game.findMany({
+        where: searchParams.genre
+          ? { genres: { some: { genre: { slug: searchParams.genre } } } }
+          : undefined,
+        orderBy:
+          searchParams.sort === 'trending'
+            ? { trending: 'desc' }
+            : searchParams.sort === 'rating'
+            ? { rating: 'desc' }
+            : { releaseDate: 'desc' },
+        select: gameCardSelect,
+      }),
+    ])
+  ).catch(() => [[], []]);
 
   return (
     <div className="container-page pb-24 pt-32">
